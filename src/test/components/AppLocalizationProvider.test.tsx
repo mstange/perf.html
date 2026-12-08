@@ -15,9 +15,15 @@ describe('AppLocalizationProvider', () => {
   function setup({
     languages,
     missingTranslation,
-  }: Partial<{ languages: string[]; missingTranslation: string[] }> = {}) {
+    failingFetch,
+  }: Partial<{
+    languages: string[];
+    missingTranslation: string[];
+    failingFetch: string[];
+  }> = {}) {
     languages = languages ?? ['en-US'];
     missingTranslation = missingTranslation ?? [];
+    failingFetch = failingFetch ?? [];
 
     jest.spyOn(window.navigator, 'languages', 'get').mockReturnValue(languages);
 
@@ -29,6 +35,9 @@ describe('AppLocalizationProvider', () => {
         const matchUrlResult = fetchUrlRe.exec(url);
         if (matchUrlResult) {
           const { language } = matchUrlResult.groups!;
+          if (failingFetch.includes(language)) {
+            return { throws: new TypeError('NetworkError') };
+          }
           if (!missingTranslation.includes(language)) {
             return `test-id = ${translatedText(language)}`;
           }
@@ -178,6 +187,29 @@ describe('AppLocalizationProvider', () => {
       })
     );
     expect(window.fetchMock.callHistory.callLogs.length).toBe(2);
+  });
+
+  it('falls back on en-US if the primary locale fails to load', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const { translatedText } = setup({
+      // At the time of this writing, "de" is available.
+      // Please replace the languages in this test if this changes in the future.
+      languages: ['de'],
+      failingFetch: ['de'],
+    });
+    render(
+      <AppLocalizationProvider>
+        <Localized id="test-id">
+          <span>Fallback String</span>
+        </Localized>
+      </AppLocalizationProvider>
+    );
+
+    expect(
+      await screen.findByText(translatedText('en-US'))
+    ).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute('lang', 'en-US');
+    expect(console.error).toHaveBeenCalledTimes(1);
   });
 
   it('falls back properly on en-US if the primary locale lacks a string', async () => {
